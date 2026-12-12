@@ -31,6 +31,7 @@ import yaml
 from solaar.i18n import _
 
 from . import base
+from . import button_keys
 from . import common
 from . import descriptors
 from . import desktop_notifications
@@ -619,7 +620,6 @@ _BUTTON_MOUSE_NAMES = {
     0x0008: _("Back"),
     0x0010: _("Forward"),
 }
-_BUTTON_MODIFIER_NAMES = {0x01: "Ctrl", 0x02: "Shift", 0x04: "Alt", 0x08: "Super"}
 _BUTTON_UNMAPPED = 0xFFFFFFFF
 
 
@@ -634,6 +634,13 @@ def _send_key(modifiers, key):
 def _function(fn):
     # Logitech's own profiles leave the third byte 0x00, so do the same.
     return (hidpp20.ButtonBehavior.FUNCTION << 28) | (fn << 16)
+
+
+class OnboardButtonChoices(button_keys.ButtonChoices):
+    """4-byte onboard-profile button actions"""
+
+    KEY_BASE = _send_key(0, 0)
+    MEDIA_BASE = (hidpp20.ButtonBehavior.SEND << 28) | (hidpp20.ButtonMappingType.CONSUMER_KEY << 16)
 
 
 _BUTTON_NO_ACTION = (hidpp20.ButtonBehavior.SEND << 28) | (hidpp20.ButtonMappingType.NO_ACTION << 16) | 0xFFFF
@@ -657,11 +664,10 @@ def onboard_button_action_name(value: int) -> str:
                 return _("Mouse Button %d") % mask.bit_length()
             return _("Mouse Buttons %04X") % mask
         if kind == hidpp20.ButtonMappingType.MODIFIER_AND_KEY:
-            mods = [n for bit, n in _BUTTON_MODIFIER_NAMES.items() if b[2] & bit]
-            if b[3]:
-                mods.append(str(hidpp20.ButtonKeys[b[3]]))
-            return "+".join(mods) if mods else _("No Key")
+            return button_keys.key_name((b[2] << 8) | b[3]) or _("No Key")
         if kind == hidpp20.ButtonMappingType.CONSUMER_KEY:
+            if value & 0xFFFF in button_keys.MEDIA:
+                return button_keys.MEDIA[value & 0xFFFF][0]
             return str(hidpp20.ButtonConsumerKeys[(b[2] << 8) | b[3]])
     elif behavior == hidpp20.ButtonBehavior.FUNCTION:
         try:
@@ -677,7 +683,8 @@ def _onboard_button_choices():
     values = [_send_button(m) for m in _BUTTON_MOUSE_NAMES]
     values += [_send_button(1 << i) for i in range(5, 8)]
     values += [_function(f) for f in _BUTTON_FUNCTION_NAMES if f != hidpp20.ButtonFunctions.NO_ACTION]
-    values += [_send_key(bit, 0) for bit in _BUTTON_MODIFIER_NAMES]
+    values += [_send_key(bit, 0) for bit in (0x01, 0x02, 0x04, 0x08)]
+    values += [OnboardButtonChoices.MEDIA_BASE | usage for usage in button_keys.MEDIA]
     values.append(_BUTTON_NO_ACTION)
     return values
 
@@ -728,6 +735,7 @@ class OnboardButtons(settings.Settings):
     )
     persist = False  # stored in the device's onboard profile
     feature = _F.ONBOARD_PROFILES
+    editor_class = "solaar.ui.mouse_buttons.control:MouseButtonsControl"
     keys_universe = common.NamedInts()
     choices_universe = common.NamedInts()
 
@@ -807,10 +815,12 @@ class OnboardButtons(settings.Settings):
                 for extra in [defaults.get(i)] + sorted(current.get(i, ())):
                     if extra is not None and extra not in values:
                         values.append(extra)
-                choices[key] = common.NamedInts(**{})
+                choices[key] = OnboardButtonChoices()
                 for v in values:
                     choices[key][v] = onboard_button_action_name(v)
-            return cls(choices, key_byte_count=1, byte_count=4)
+            validator = cls(choices, key_byte_count=1, byte_count=4)
+            validator.factory = defaults
+            return validator
 
         def validate_read(self, reply_bytes, key):
             value = _normalize_button(reply_bytes[1:5])
@@ -845,9 +855,14 @@ def _device_in_host_mode(device):
     return not (mode and mode[0] == 0x01)
 
 
+class HostButtonChoices(button_keys.ButtonChoices):
+    KEY_BASE = 0x10000
+    MEDIA_BASE = 0x20000
+
+
 # Host-mode button actions (HostButtons).  1..5 are native HID buttons that
 # the mouse sends itself; the rest are done by Solaar from MOUSE BUTTON SPY
-# events while the button is silenced.
+# events while the button is silenced.  Key combinations are also accepted.
 HOST_BUTTON_DEFAULT = 0
 HOST_BUTTON_DISABLED = 0x100
 HOST_BUTTON_DPI_UP = 0x101
@@ -857,8 +872,8 @@ HOST_BUTTON_DPI_SHIFT = 0x104
 HOST_BUTTON_DPI_DEFAULT = 0x105
 HOST_BUTTON_SCROLL_LEFT = 0x106
 HOST_BUTTON_SCROLL_RIGHT = 0x107
-_HOST_BUTTON_CHOICES = common.NamedInts(
-    **{
+_HOST_BUTTON_CHOICES = HostButtonChoices(
+    {
         _("Default"): HOST_BUTTON_DEFAULT,
         _("Left Click"): 1,
         _("Right Click"): 2,
@@ -873,6 +888,8 @@ _HOST_BUTTON_CHOICES = common.NamedInts(
         _("DPI Default"): HOST_BUTTON_DPI_DEFAULT,
         _("Scroll Left"): HOST_BUTTON_SCROLL_LEFT,
         _("Scroll Right"): HOST_BUTTON_SCROLL_RIGHT,
+        **{button_keys.key_name(bit << 8): HostButtonChoices.KEY_BASE | bit << 8 for bit in (0x01, 0x02, 0x04, 0x08)},
+        **{name: HostButtonChoices.MEDIA_BASE | usage for usage, (name, _e) in button_keys.MEDIA.items()},
     }
 )
 # What "Default" does for each factory action: the onboard-mode behaviour.
@@ -887,6 +904,7 @@ _HOST_DEFAULT_FOR_FACTORY = {
 }
 _HOST_SCROLL_DELAY_MS = 350  # held wheel tilt: first repeat after this
 _HOST_SCROLL_REPEAT_MS = 100  # then this often
+_HOST_KEY_CHECK_MS = 500  # how often to check that a mouse holding a key down is still there
 _HOST_DPI_FALLBACK = ([400, 800, 1600, 3200], 1600, 400)  # levels, default, shift
 _HOST_STOCK_KEY = "_host-buttons-stock"  # the mouse's own button table, saved before Solaar first changes it
 
@@ -925,8 +943,8 @@ class HostButtons(settings.Settings):
     - fn1/fn2 start and stop spying: while on, the mouse reports the buttons
       held as a 16-bit big-endian bitmask, bit 0 = button 1.
 
-    Remapping to another mouse button is done by the table.  DPI actions
-    silence the button in the table and act on the spy events.
+    Remapping to another mouse button is done by the table.  DPI, scroll and
+    key actions silence the button in the table and act on the spy events.
     """
 
     name = "host-buttons"
@@ -936,13 +954,18 @@ class HostButtons(settings.Settings):
         + "\n"
         + _("Default does what the button does in an onboard profile, e.g. DPI Up or Scroll Left.")
         + "\n"
-        + _("DPI and scroll actions use the DPI levels of your onboard profile and need Solaar running.")
+        + _("DPI actions use the DPI levels of your onboard profile.")
+        + " "
+        + _("DPI, scroll and key actions need Solaar running.")
+        + "\n"
+        + _("A button can also send a key or a combination, such as F5 or Ctrl+Shift+T.")
         + "\n"
         + _("Changing important buttons (such as the left mouse button) can result in an unusable system.")
     )
     feature = _F.MOUSE_BUTTON_SPY
     keys_universe = common.NamedInts()
     choices_universe = _HOST_BUTTON_CHOICES
+    editor_class = "solaar.ui.mouse_buttons.control:MouseButtonsControl"
 
     class rw_class:
         def __init__(self, feature):
@@ -953,7 +976,7 @@ class HostButtons(settings.Settings):
             # The mapping is Solaar's, not the device's: report the saved choice.
             saved = device.persister.get(HostButtons.name) if getattr(device, "persister", None) else None
             value = (saved or {}).get(int(key), HOST_BUTTON_DEFAULT)
-            return common.int2bytes(int(key), 1) + common.int2bytes(int(value), 2)
+            return common.int2bytes(int(key), 1) + common.int2bytes(int(value), 3)
 
         def write(self, device, key, data_bytes):
             return True  # HostButtons.write sends the whole table at once
@@ -972,7 +995,7 @@ class HostButtons(settings.Settings):
                 if i in factory:
                     name += f" ({onboard_button_action_name(factory[i])})"
                 choices[common.NamedInt(i + 1, name)] = setting_class.choices_universe
-            validator = cls(choices, key_byte_count=1, byte_count=2)
+            validator = cls(choices, key_byte_count=1, byte_count=3)
             validator.factory = factory
             return validator
 
@@ -981,6 +1004,8 @@ class HostButtons(settings.Settings):
         self._held = 0  # bitmask of buttons held, from the last spy event
         self._shift_restore = None  # DPI to go back to when DPI Shift is released
         self._scroll_timers = {}  # slot -> GLib source repeating a held wheel tilt
+        self._keys_held = {}  # slot -> Linux key codes it is holding down
+        self._key_timer = None  # GLib source checking on the mouse while keys are held
 
     def effective_action(self, slot):
         """What button `slot` (1-based) does: its choice, with Default resolved
@@ -1058,6 +1083,9 @@ class HostButtons(settings.Settings):
                     table[slot - 1] = 0
                     spy = spy or action != HOST_BUTTON_DISABLED
         self._stop_scrolling()
+        self._release_keys()
+        if spy:
+            diversion.setup_uinput()  # now, as the desktop can miss keys sent right after it appears
         device.feature_request(_F.MOUSE_BUTTON_SPY, 0x40, bytes(table))
         if spy:
             device.add_notification_handler(self.name, self._handle_notification)
@@ -1087,6 +1115,8 @@ class HostButtons(settings.Settings):
                 action = self.effective_action(slot + 1)
                 if action in (HOST_BUTTON_SCROLL_LEFT, HOST_BUTTON_SCROLL_RIGHT):
                     self._scroll_action(slot, -1 if action == HOST_BUTTON_SCROLL_LEFT else 1, bool(held & bit))
+                elif action >= HostButtonChoices.KEY_BASE or slot in self._keys_held:
+                    self._key_action(slot, action, bool(held & bit))
                 elif action > HOST_BUTTON_DISABLED:
                     self._button_action(action, bool(held & bit))
         return True
@@ -1119,6 +1149,41 @@ class HostButtons(settings.Settings):
             source = self._scroll_timers.pop(s, None)
             if source is not None:
                 diversion.GLib.source_remove(source)
+
+    # --- keys: held down for as long as the button is ---
+
+    def _key_action(self, slot, action, pressed):
+        self._release_keys(slot)
+        if not pressed:
+            return
+        if action & ~0xFFFF == HostButtonChoices.MEDIA_BASE:
+            codes = button_keys.media_evdev_codes(action & 0xFFFF)
+        else:
+            codes = button_keys.key_evdev_codes(action & 0xFFFF)
+        self._keys_held[slot] = codes
+        for code in codes:
+            diversion.simulate_key(code + 8, 1)  # it takes X11 key codes
+        if self._key_timer is None:
+            self._key_timer = diversion.GLib.timeout_add(_HOST_KEY_CHECK_MS, self._check_keys_held)
+
+    def _release_keys(self, slot=None):
+        for s in [slot] if slot is not None else list(self._keys_held):
+            codes = self._keys_held.pop(s, [])
+            still_held = {code for others in list(self._keys_held.values()) for code in others}
+            for code in reversed(codes):
+                if code not in still_held:
+                    diversion.simulate_key(code + 8, 0)
+
+    def _check_keys_held(self):
+        """A mouse that goes out of reach can't report the button being let go,
+        which would leave the key repeating forever."""
+        if self._keys_held and not self._device.online:
+            self._release_keys()
+            self._held = 0
+        if self._keys_held:
+            return True
+        self._key_timer = None
+        return False
 
     def _button_action(self, action, pressed):
         device = self._device

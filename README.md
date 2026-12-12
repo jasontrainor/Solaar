@@ -46,6 +46,19 @@ The rest of this README describes upstream Solaar. On top of upstream, this fork
 
   Only one of the two is active at a time. The other is greyed out, depending on Onboard Profiles.
 
+- **Button mapping window**: *Map buttons…* on either setting opens a picture of the mouse, with a line
+  from each button to a box where you choose what it does. Click a button on the picture to open its choices.
+  - Changes apply straight away. A solid dot marks a changed button, and *Reset all to default* undoes them all.
+  - One button always has to stay as Left Click.
+  - **Keys and shortcuts**: *Key or shortcut…* assigns a key or a combination such as Ctrl+Shift+T. Press it, or
+    pick it from the list if the desktop reacts to it instead (Alt+Tab, Super). Media keys are in the main list.
+    The key is held for as long as the button is. In host mode Solaar sends the key, so it needs to be running and to
+    have access to `/dev/uinput`. In an onboard profile the mouse sends it itself. Key names are those of a US layout.
+
+        solaar config "G502 X PLUS" host-buttons 4 Ctrl+Shift+T
+  - The G502 X family has its own picture, labelled with the G numbers on the mouse. Other mice get a general
+    picture, and buttons whose place isn't known are listed without a line.
+
 ### On-screen DPI
 When the DPI buttons change the DPI, the new DPI pops up on screen as a small card, with a dot for
 each DPI level. Holding DPI Shift (the sniper button) shows **DPI SHIFT** and its DPI for as long as

@@ -90,7 +90,8 @@ def _print_setting_keyed(s, key, verbose=True):
                 if isinstance(value_space, Range):
                     print(f"#   possible values: integer in [{value_space.min}, {value_space.max}] (decimal or 0xHEX)")
                 else:
-                    print("#   possible values: one of [", ", ".join(str(v) for v in value_space), "]")
+                    or_key = ", or a key such as F5 or Ctrl+C" if hasattr(value_space, "parse") else ""
+                    print("#   possible values: one of [", ", ".join(str(v) for v in value_space), "]" + or_key)
                 value = s.read(cached=False)
                 if value is None:
                     print(s.name, "= ? (failed to read from device)")
@@ -131,6 +132,8 @@ def select_choice(value, choices, setting, key):
         value = choices[:][-1]
     elif lvalue in ("lowest", "min", "last"):
         value = choices[:][0]
+    elif hasattr(choices, "parse") and choices.parse(value) is not None:  # a key combination for a button
+        value = choices.parse(value)
     else:
         raise Exception(f"{setting.name}: possible values are [{', '.join(str(v) for v in choices)}]")
     return value
