@@ -162,10 +162,10 @@ class PerKeyEditor(Gtk.Box):
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.set_propagate_natural_width(True)
         scroll.set_propagate_natural_height(True)
-        # Inset frame around the keyboard so it reads as a distinct panel
-        # rather than floating flat against the dialog background.
-        scroll.set_shadow_type(Gtk.ShadowType.IN)
+        scroll.set_shadow_type(Gtk.ShadowType.NONE)  # the keyboard's case is frame enough
         self._canvas = KeyboardCanvas()
+        self._canvas.set_halign(Gtk.Align.CENTER)
+        self._canvas.set_valign(Gtk.Align.CENTER)
         self._canvas.connect(GtkSignal.PAINT.value, self._on_canvas_paint)
         scroll.add(self._canvas)
         self.pack_start(scroll, True, True, 0)

@@ -60,4 +60,4 @@ def bind(layout: Layout, zones: list[int], label_for: Callable[[int], str]) -> B
         synth = Cell(zone_id=z, row=0, col=next_col, group="strip", label=label_for(z))
         strip.append(BoundCell(cell=synth, bound=True))
         next_col += 1
-    return BoundLayout(matrix=tuple(matrix), strip=tuple(strip), unmapped=unmapped_all)
+    return BoundLayout(matrix=tuple(matrix), strip=tuple(strip), unmapped=unmapped_all, description=layout.description)

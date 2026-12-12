@@ -100,3 +100,4 @@ class BoundLayout:
     matrix: tuple[BoundCell, ...] = field(default_factory=tuple)
     strip: tuple[BoundCell, ...] = field(default_factory=tuple)
     unmapped: tuple[int, ...] = field(default_factory=tuple)
+    description: str = ""

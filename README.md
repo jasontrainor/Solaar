@@ -94,6 +94,10 @@ Under Wayland it is drawn through XWayland, because a Wayland window can't choos
     the old name need updating.
 
 ### Per-key lighting editor
+- **A picture of the keyboard**, in the style of the button mapping window: keys have their real sizes and
+  positions (ANSI and ISO), with dark keycaps lit in their colors. Keys with no color of their own have a
+  striped edge. On the G915 X TKL the top bar is drawn too, with its round buttons and volume roller.
+  Rect, Fill and the gradient work on the keys as drawn.
 - **Color themes**: save, apply, import, export and delete named per-key themes from the editor's
   Themes menu. Themes are JSON files in `~/.config/solaar/themes/`.
 - **`solaar theme` command**:

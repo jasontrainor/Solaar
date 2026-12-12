@@ -24,11 +24,11 @@ final delta on release.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 from typing import Iterable
 from typing import Protocol
 
 from .layout import BoundCell
-from .layout import Cell
 
 
 @dataclass
@@ -42,10 +42,29 @@ class ToolContext:
     # zone_id -> current packed RGB (or -1 sentinel for unset). Used by tools
     # that need to compare colors, like the flood-fill bucket.
     current_colors: dict = None  # type: ignore[assignment]
+    # Where a cell is drawn (x, y, width, height), so the tools work on what the
+    # user sees. Defaults to its place on the grid.
+    rect_of: Callable[[BoundCell], tuple] = None  # type: ignore[assignment]
+    # Neighboring keys can be this far apart, in the units of rect_of.
+    touch_gap: float = 0.0
 
     def __post_init__(self) -> None:
         if self.current_colors is None:
             self.current_colors = {}
+        if self.rect_of is None:
+            self.rect_of = _grid_rect
+
+    def center(self, bc: BoundCell) -> tuple[float, float]:
+        x, y, w, h = self.rect_of(bc)
+        return (x + w / 2.0, y + h / 2.0)
+
+    def touching(self, a: BoundCell, b: BoundCell) -> bool:
+        """Side by side or one above the other, however wide or tall they are."""
+        ax, ay, aw, ah = self.rect_of(a)
+        bx, by, bw, bh = self.rect_of(b)
+        gap_x = max(ax, bx) - min(ax + aw, bx + bw)  # negative where they overlap
+        gap_y = max(ay, by) - min(ay + ah, by + bh)
+        return (gap_x < 0 and gap_y <= self.touch_gap) or (gap_y < 0 and gap_x <= self.touch_gap)
 
     def bound_cells(self) -> list[BoundCell]:
         return list(self.cells_by_zone.values())
@@ -60,15 +79,16 @@ class ToolContext:
         return [bc for bc in self.cells_by_zone.values() if bc.bound]
 
     def cells_in_bbox(self, a: BoundCell, b: BoundCell) -> list[BoundCell]:
-        cx_a, cy_a = _cell_center(a.cell)
-        cx_b, cy_b = _cell_center(b.cell)
-        x0, x1 = (cx_a, cx_b) if cx_a <= cx_b else (cx_b, cx_a)
-        y0, y1 = (cy_a, cy_b) if cy_a <= cy_b else (cy_b, cy_a)
+        """Cells whose center is in the rectangle around `a` and `b`, as drawn."""
+        ax, ay, aw, ah = self.rect_of(a)
+        bx, by, bw, bh = self.rect_of(b)
+        x0, x1 = min(ax, bx), max(ax + aw, bx + bw)
+        y0, y1 = min(ay, by), max(ay + ah, by + bh)
         result = []
         for bc in self.cells_by_zone.values():
             if not bc.bound:
                 continue
-            cx, cy = _cell_center(bc.cell)
+            cx, cy = self.center(bc)
             if x0 <= cx <= x1 and y0 <= cy <= y1:
                 result.append(bc)
         return result
@@ -81,23 +101,8 @@ class ToolContext:
         return [bc for bc in self.cells_by_zone.values() if bc.bound and bc.cell.group == group]
 
 
-def _cell_center(cell: Cell) -> tuple[float, float]:
-    return (cell.col + cell.width / 2.0, cell.row + cell.height / 2.0)
-
-
-def _cells_touch(a: Cell, b: Cell) -> bool:
-    """Bounding-box edge adjacency in grid units. Handles variable widths
-    (Space spans multiple cols, Numpad+ spans multiple rows).
-    """
-    a_c1, a_r1 = a.col + a.width, a.row + a.height
-    b_c1, b_r1 = b.col + b.width, b.row + b.height
-    rows_overlap = a.row < b_r1 and b.row < a_r1
-    cols_overlap = a.col < b_c1 and b.col < a_c1
-    if (a_c1 == b.col or b_c1 == a.col) and rows_overlap:
-        return True
-    if (a_r1 == b.row or b_r1 == a.row) and cols_overlap:
-        return True
-    return False
+def _grid_rect(bc: BoundCell) -> tuple[float, float, float, float]:
+    return (bc.cell.col, bc.cell.row, bc.cell.width, bc.cell.height)
 
 
 class Tool(Protocol):
@@ -137,8 +142,8 @@ class RectTool:
 
 class BucketTool:
     """Flood-fill: replace the clicked cell's color in every connected cell
-    of the same color (4-adjacent on the matrix grid). Strip cells aren't on
-    the matrix grid, so clicking one paints just that cell.
+    of the same color (touching side by side or above and below). Strip cells aren't
+    part of the matrix, so clicking one paints just that cell.
     """
 
     name = "bucket"
@@ -167,7 +172,7 @@ class BucketTool:
                     continue
                 if ctx.current_colors.get(other.cell.zone_id, -1) != target:
                     continue
-                if not _cells_touch(bc.cell, other.cell):
+                if not ctx.touching(bc, other):
                     continue
                 visited.add(other.cell.zone_id)
                 stack.append(other)
@@ -187,15 +192,15 @@ class GradientTool:
     def compute(self, start, end, path, ctx):
         if start is None or end is None:
             return {}
-        ax, ay = _cell_center(start.cell)
-        bx, by = _cell_center(end.cell)
+        ax, ay = ctx.center(start)
+        bx, by = ctx.center(end)
         vx, vy = bx - ax, by - ay
         length_sq = vx * vx + vy * vy
         if length_sq == 0:
             return {start.cell.zone_id: ctx.active_color}
         result: dict[int, int] = {}
         for bc in ctx.matrix_cells():
-            cx, cy = _cell_center(bc.cell)
+            cx, cy = ctx.center(bc)
             t = ((cx - ax) * vx + (cy - ay) * vy) / length_sq
             t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
             result[bc.cell.zone_id] = _lerp_rgb(ctx.last_color, ctx.active_color, t)

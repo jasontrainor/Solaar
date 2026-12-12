@@ -92,7 +92,7 @@ class PerKeyEditorDialog:
         self._window.connect(GtkSignal.DELETE_EVENT.value, self._on_delete)
         self._window.connect(GtkSignal.KEY_PRESS_EVENT.value, self._on_key_press)
         self._wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self._wrapper.set_border_width(8)
+        self._wrapper.set_border_width(14)
         self._window.add(self._wrapper)
         self._editor = PerKeyEditor(sink, layout)
         self._wrapper.pack_start(self._editor, True, True, 0)
