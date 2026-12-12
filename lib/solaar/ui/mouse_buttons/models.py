@@ -102,6 +102,7 @@ class Shape:
     bottom: int  # ...and at the bottom
     line: int | None = 0x0B0C0E  # outline color
     width: float = 3.0
+    is_light: bool = False  # a light whose colors can be set
 
 
 @dataclass(frozen=True)
@@ -181,7 +182,7 @@ G502_X = MouseModel(
         Shape(_X_G4, 0x7C8087, 0x55595F),
         Shape(_X_BODY, 0x34373B, 0x1D1F22),
         Shape(_X_PALM, 0x2C2F33, 0x222427, 0x111214, 2),
-        Shape(_X_LIGHT, 0x8E7CC3, 0x5AA9E6, None),
+        Shape(_X_LIGHT, 0x8E7CC3, 0x5AA9E6, None, is_light=True),
         Shape(_X_LEFT, 0x494D53, 0x33363B),
         Shape(_X_RIGHT, 0x494D53, 0x33363B),
         Shape(_X_G8, 0x868A91, 0x6B6F76),

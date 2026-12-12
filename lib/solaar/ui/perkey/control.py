@@ -233,6 +233,9 @@ class PerKeyControl(Gtk.Box):
         self._summary.set_text(_("{painted} / {total} keys painted").format(painted=painted, total=total))
 
     def _on_open(self, _btn) -> None:
+        self.open_window()
+
+    def open_window(self) -> None:
         feature = getattr(self._setting, "feature", None)
         feature_int = int(feature) if feature is not None else 0
         device = getattr(self._setting, "_device", None)

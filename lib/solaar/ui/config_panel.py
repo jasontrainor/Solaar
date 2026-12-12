@@ -30,6 +30,7 @@ from logitech_receiver import settings_templates
 from solaar.i18n import _
 from solaar.i18n import ngettext
 
+from . import style
 from .common import ui_async
 
 gi.require_version("Gtk", "3.0")
@@ -932,7 +933,7 @@ def _matching_idle_preset(device):
 
 
 def _create_idle_presets_row(device):
-    row = Gtk.HBox(homogeneous=False, spacing=6)
+    row = style.add(Gtk.HBox(homogeneous=False, spacing=6), style.ROW)
     row.set_tooltip_text(_("Set Idle after, When idle and Lights off after in one go."))
     row.pack_start(Gtk.Label(label=_("When not in use")), False, False, 0)
     combo = Gtk.ComboBoxText(halign=Gtk.Align.FILL)
@@ -1208,7 +1209,7 @@ def _change_icon(allowed, icon):
 def _create_sbox(s, _device):
     if not s.display:
         return
-    sbox = Gtk.HBox(homogeneous=False, spacing=6)
+    sbox = style.add(Gtk.HBox(homogeneous=False, spacing=6), style.ROW)
     sbox.setting = s
     sbox.kind = s.kind
     if s.description:
@@ -1307,6 +1308,8 @@ def _update_setting_item(sbox, value, is_online=True, sensitive=True, null_okay=
         _apply_rgb_gates(sbox.setting._device)
     if name in _IDLE_PRESET_SETTINGS:
         _refresh_idle_presets(sbox.setting._device)
+    if on_setting_shown is not None:
+        on_setting_shown(sbox.setting._device)
 
 
 def _disable_listbox_highlight_bg(lb):
@@ -1419,18 +1422,16 @@ class _SettingsGroup(Gtk.VBox):
         hbox = Gtk.HBox(homogeneous=False, spacing=6)
         hbox.pack_start(self._arrow, False, False, 0)
         hbox.pack_start(title, True, True, 0)
-        header = Gtk.Button()
+        header = style.add(Gtk.Button(), style.CARD_HEADER)
         header.set_relief(Gtk.ReliefStyle.NONE)
         header.set_focus_on_click(False)
         header.add(hbox)
         header.connect(GtkSignal.CLICKED.value, self._toggle)
         self._revealer = Gtk.Revealer()
         self._revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self._inner = Gtk.VBox(homogeneous=False, spacing=4)
-        self._inner.set_margin_start(12)
-        self._inner.set_margin_bottom(4)
+        self._inner = Gtk.VBox(homogeneous=False, spacing=0)
         self._revealer.add(self._inner)
-        self.set_margin_top(4)
+        style.add(self, style.CARD)
         self.pack_start(header, False, False, 0)
         self.pack_start(self._revealer, False, False, 0)
         self.show_all()
@@ -1477,12 +1478,41 @@ def _group_for(device, device_id, group):
 _box = None
 _items = {}
 _groups = {}
+on_setting_shown = None  # called with the device after one of its settings shows a new value
+
+# Settings that have a window of their own, opened from the device's picture:
+# the first of these that can be used
+_EDITORS = (
+    ("host-buttons", _("Click to map the buttons")),
+    ("onboard-buttons", _("Click to map the buttons")),
+    ("per-key-lighting", _("Click to change the colors")),
+)
+
+
+def _editor(device):
+    device_id = (device.receiver.path if device.receiver else device.path, device.number)
+    for name, description in _EDITORS:
+        sbox = _items.get((device_id[0], device_id[1], name))
+        if sbox is not None and sbox._control.get_sensitive() and hasattr(sbox._control, "open_window"):
+            return sbox._control, description
+    return None, None
+
+
+def editor_description(device):
+    """What clicking the device's picture does, or None if it does nothing."""
+    return _editor(device)[1]
+
+
+def open_editor(device):
+    control, _description = _editor(device)
+    if control is not None:
+        control.open_window()
 
 
 def create():
     global _box
     assert _box is None
-    _box = Gtk.VBox(homogeneous=False, spacing=4)
+    _box = Gtk.VBox(homogeneous=False, spacing=12)
     _box._last_device = None
 
     config_scroll = Gtk.ScrolledWindow()
@@ -1491,9 +1521,9 @@ def create():
     # An overlay scrollbar is drawn on top of the right-hand column of
     # controls, hiding the buttons there.  Give it its own space instead.
     config_scroll.set_overlay_scrolling(False)
-    _box.set_margin_end(6)
+    style.add(config_scroll, style.SETTINGS)
     config_scroll.set_shadow_type(Gtk.ShadowType.NONE)  # was IN
-    config_scroll.set_size_request(0, 350)  # ask for enough vertical space for about eight settings
+    config_scroll.set_size_request(0, 200)
 
     return config_scroll
 

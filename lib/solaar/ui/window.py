@@ -35,8 +35,13 @@ from . import action
 from . import config_panel
 from . import diversion_rules
 from . import icons
+from . import style
 from .about import about
 from .common import ui_async
+from .device_list import DeviceList
+from .device_picture import BatteryGauge
+from .device_picture import DevicePicture
+from .device_picture import DevicePictureButton
 
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk  # NOQA: E402
@@ -47,9 +52,7 @@ logger = logging.getLogger(__name__)
 
 _SMALL_BUTTON_ICON_SIZE = Gtk.IconSize.MENU
 _NORMAL_BUTTON_ICON_SIZE = Gtk.IconSize.BUTTON
-_TREE_ICON_SIZE = Gtk.IconSize.BUTTON
 _INFO_ICON_SIZE = Gtk.IconSize.LARGE_TOOLBAR
-_DEVICE_ICON_SIZE = Gtk.IconSize.DND
 try:
     gi.check_version("3.7.4")
     _CAN_SET_ROW_NONE = None
@@ -77,7 +80,6 @@ assert len(_COLUMN_TYPES) == len(Column)
 
 
 class GtkSignal(Enum):
-    CHANGED = "changed"
     CLICKED = "clicked"
     DELETE_EVENT = "delete-event"
 
@@ -101,37 +103,50 @@ def _new_button(label, icon_name=None, icon_size=_NORMAL_BUTTON_ICON_SIZE, toolt
 
 
 def _create_receiver_panel():
-    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 4)
+    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 12)
+    p.set_valign(Gtk.Align.START)
+    style.add(p, style.CARD)
 
-    p._count = Gtk.Label()
-    p._count.set_margin_top(24)
-    p.pack_start(p._count, True, True, 0)
+    p._count = Gtk.Label(xalign=0.0)
+    p._count.set_line_wrap(True)
+    p._count.set_margin_top(16)
+    p._count.set_margin_bottom(16)
+    p._count.set_margin_start(16)
+    p._count.set_margin_end(16)
+    p.pack_start(p._count, False, False, 0)
 
     p._scanning = Gtk.Label(label=_("Scanning") + "...")
     p._spinner = Gtk.Spinner()
 
     bp = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 8)
-    bp.pack_start(Gtk.Label(label=" "), True, True, 0)
+    bp.set_margin_start(16)
+    bp.pack_start(p._spinner, False, False, 0)
     bp.pack_start(p._scanning, False, False, 0)
-    bp.pack_end(p._spinner, False, False, 0)
     p.pack_end(bp, False, False, 0)
 
     return p
 
 
 def _create_device_panel():
-    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 4)
+    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 0)
+    p._config = config_panel.create()
+    p.pack_start(p._config, True, True, 0)
+    return p
 
-    # Battery, link and light level sit side by side on one line: icon and
-    # value only, with the label kept for the tooltip and screen readers.
-    def _status_line(label_text):
+
+def _create_status_pills(p):
+    """Battery, link and light level of a device: icon and value only, with the
+    label kept for the tooltip and screen readers."""
+
+    def _pill(label_text, icon):
         b = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 6)
+        style.add(b, style.PILL)
 
         b._label = Gtk.Label(label=label_text)
         b._label.set_no_show_all(True)
         b.pack_start(b._label, False, False, 0)
 
-        b._icon = Gtk.Image()
+        b._icon = icon
         b.pack_start(b._icon, False, False, 0)
 
         b._text = Gtk.Label()
@@ -139,60 +154,79 @@ def _create_device_panel():
 
         return b
 
-    status = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 24)
-    status.set_margin_top(2)
-    status.set_margin_bottom(2)
+    status = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 8)
+    for name, label, icon in (
+        ("_battery", _("Battery"), BatteryGauge()),
+        ("_secure", _("Wireless Link"), Gtk.Image()),
+        ("_lux", _("Lighting"), Gtk.Image()),
+    ):
+        pill = _pill(label, icon)
+        setattr(p, name, pill)
+        status.pack_start(pill, False, False, 0)
+    return status
 
-    p._battery = _status_line(_("Battery"))
-    status.pack_start(p._battery, False, False, 0)
 
-    p._secure = _status_line(_("Wireless Link"))
-    p._secure._icon.set_from_icon_name("dialog-warning", _INFO_ICON_SIZE)
-    status.pack_start(p._secure, False, False, 0)
+def _create_banner(p):
+    """The top of the info panel: what is selected, how it's doing, and a picture of it."""
+    banner = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 16)
+    style.add(banner, style.BANNER)
 
-    p._lux = _status_line(_("Lighting"))
-    status.pack_start(p._lux, False, False, 0)
+    p._title = Gtk.Label(xalign=0.0)
+    p._title.set_line_wrap(True)
+    style.add(p._title, style.BANNER_TITLE)
+    p._status = _create_status_pills(p._device)
+    p._buttons = _create_buttons_box()
 
-    p.pack_start(status, False, False, 0)
+    text = Gtk.Box.new(Gtk.Orientation.VERTICAL, 12)
+    text.set_border_width(18)
+    text.pack_start(p._title, False, False, 0)
+    text.pack_start(p._status, False, False, 0)
+    text.pack_end(p._buttons, False, False, 0)
+    banner.pack_start(text, False, False, 0)
 
-    p.pack_start(Gtk.Separator.new(Gtk.Orientation.HORIZONTAL), False, False, 0)  # spacer
+    p._picture = DevicePicture(170, 170)
+    p._picture_button = DevicePictureButton(p._picture, _open_device_editor)
+    p._picture_button.set_border_width(12)
+    banner.pack_start(p._picture_button, True, True, 0)
+    return banner
 
-    p._config = config_panel.create()
-    p.pack_end(p._config, True, True, 4)
 
-    return p
+def _open_device_editor():
+    device = _find_selected_device()
+    if device is not None:
+        config_panel.open_editor(device)
+
+
+def _update_picture(device):
+    _info._picture.set_device(device)
+    _info._picture_button.set_action(config_panel.editor_description(device) if device.kind is not None else None)
 
 
 def _create_details_panel():
-    p = Gtk.Frame()
-    p.set_shadow_type(Gtk.ShadowType.NONE)
-    p.set_size_request(240, 0)
-    p.set_state_flags(Gtk.StateFlags.ACTIVE, True)
+    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 0)
+    style.add(p, style.CARD)
 
-    p._text = Gtk.Label()
-    p._text.set_margin_start(6)
-    p._text.set_margin_end(4)
+    p._text = Gtk.Label(xalign=0.0)
+    p._text.set_margin_start(16)
+    p._text.set_margin_end(16)
+    p._text.set_margin_top(10)
+    p._text.set_margin_bottom(10)
     p._text.set_selectable(True)
-    p.add(p._text)
+    p._text.set_line_wrap(True)
+    p.pack_start(p._text, False, False, 0)
 
     return p
 
 
 def _create_buttons_box():
-    bb = Gtk.HButtonBox()
-    bb.set_layout(Gtk.ButtonBoxStyle.END)
+    bb = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 8)
 
     bb._details = _new_button(
-        None,
-        "dialog-information",
-        _SMALL_BUTTON_ICON_SIZE,
+        _("Details"),
         tooltip=_("Show Technical Details"),
         toggle=True,
         clicked=_update_details,
     )
-    bb.add(bb._details)
-    bb.set_child_secondary(bb._details, True)
-    bb.set_child_non_homogeneous(bb._details, True)
 
     def _pair_new_device(trigger):
         assert _find_selected_device_id() is not None
@@ -203,7 +237,8 @@ def _create_buttons_box():
         action.pair(_window, receiver)
 
     bb._pair = _new_button(_("Pair new device"), "list-add", clicked=_pair_new_device)
-    bb.add(bb._pair)
+    bb.pack_start(bb._pair, False, False, 0)
+    bb.pack_start(bb._details, False, False, 0)
 
     def _unpair_current_device(trigger):
         assert _find_selected_device_id() is not None
@@ -212,95 +247,33 @@ def _create_buttons_box():
         assert device.kind is not None
         action.unpair(_window, device)
 
-    bb._unpair = _new_button(_("Unpair"), "edit-delete", clicked=_unpair_current_device)
-    bb.add(bb._unpair)
+    bb._unpair = _new_button(_("Unpair"), clicked=_unpair_current_device)
+    bb.pack_start(bb._unpair, False, False, 0)
 
     return bb
 
 
 def _create_empty_panel():
-    p = Gtk.Label()
-    p.set_markup("<small>" + _("Select a device") + "</small>")
-    p.set_sensitive(False)
-
+    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 12)
+    p.set_valign(Gtk.Align.CENTER)
+    icon = Gtk.Image.new_from_icon_name(NAME.lower(), Gtk.IconSize.DIALOG)
+    icon.set_pixel_size(96)
+    p.pack_start(icon, False, False, 0)
+    p.pack_start(style.add(Gtk.Label(label=_("Select a device")), "dim-label"), False, False, 0)
     return p
 
 
 def _create_info_panel():
-    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 4)
-
-    p._title = Gtk.Label(label=" ")
-    p._icon = Gtk.Image()
-
-    b1 = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 4)
-    b1.pack_start(p._title, True, True, 0)
-    b1.pack_start(p._icon, False, False, 0)
-    p.pack_start(b1, False, False, 0)
-
-    p.pack_start(Gtk.Separator.new(Gtk.Orientation.HORIZONTAL), False, False, 0)  # spacer
+    p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 12)
 
     p._receiver = _create_receiver_panel()
-    p.pack_start(p._receiver, True, True, 0)
-
     p._device = _create_device_panel()
+    p.pack_start(_create_banner(p), False, False, 0)
+    p.pack_start(_details, False, False, 0)
+    p.pack_start(p._receiver, False, False, 0)
     p.pack_start(p._device, True, True, 0)
 
-    p.pack_start(Gtk.Separator.new(Gtk.Orientation.HORIZONTAL), False, False, 0)  # spacer
-
-    p._buttons = _create_buttons_box()
-    p.pack_end(p._buttons, False, False, 0)
-
     return p
-
-
-def _create_tree(model):
-    tree = Gtk.TreeView()
-    tree.set_size_request(260, 0)  # enough for device names and battery levels; the settings get the rest
-    tree.set_headers_visible(False)
-    tree.set_show_expanders(False)
-    tree.set_level_indentation(20)
-    tree.set_enable_tree_lines(True)
-    tree.set_reorderable(False)
-    tree.set_enable_search(False)
-    tree.set_model(model)
-
-    def _is_separator(model, item, _ignore=None):
-        return model.get_value(item, Column.PATH) is None
-
-    tree.set_row_separator_func(_is_separator, None)
-
-    icon_cell_renderer = Gtk.CellRendererPixbuf()
-    icon_cell_renderer.set_property("stock-size", _TREE_ICON_SIZE)
-    icon_column = Gtk.TreeViewColumn("Icon", icon_cell_renderer)
-    icon_column.add_attribute(icon_cell_renderer, "sensitive", Column.ACTIVE)
-    icon_column.add_attribute(icon_cell_renderer, "icon-name", Column.ICON)
-    tree.append_column(icon_column)
-
-    name_cell_renderer = Gtk.CellRendererText()
-    name_column = Gtk.TreeViewColumn("device name", name_cell_renderer)
-    name_column.add_attribute(name_cell_renderer, "sensitive", Column.ACTIVE)
-    name_column.add_attribute(name_cell_renderer, "text", Column.NAME)
-    name_column.set_expand(True)
-    tree.append_column(name_column)
-    tree.set_expander_column(name_column)
-
-    status_cell_renderer = Gtk.CellRendererText()
-    status_cell_renderer.set_property("scale", 0.85)
-    status_cell_renderer.set_property("xalign", 1)
-    status_column = Gtk.TreeViewColumn("status text", status_cell_renderer)
-    status_column.add_attribute(status_cell_renderer, "sensitive", Column.ACTIVE)
-    status_column.add_attribute(status_cell_renderer, "text", Column.STATUS_TEXT)
-    status_column.set_expand(True)
-    tree.append_column(status_column)
-
-    battery_cell_renderer = Gtk.CellRendererPixbuf()
-    battery_cell_renderer.set_property("stock-size", _TREE_ICON_SIZE)
-    battery_column = Gtk.TreeViewColumn("status icon", battery_cell_renderer)
-    battery_column.add_attribute(battery_cell_renderer, "sensitive", Column.ACTIVE)
-    battery_column.add_attribute(battery_cell_renderer, "icon-name", Column.STATUS_ICON)
-    tree.append_column(battery_column)
-
-    return tree
 
 
 def _create_window_layout():
@@ -309,32 +282,25 @@ def _create_window_layout():
     assert _info is not None
     assert _empty is not None
 
-    assert _tree.get_selection().get_mode() == Gtk.SelectionMode.SINGLE
-    _tree.get_selection().connect(GtkSignal.CHANGED.value, _device_selected)
-
     tree_scroll = Gtk.ScrolledWindow()
     tree_scroll.add(_tree)
     tree_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-    tree_scroll.set_shadow_type(Gtk.ShadowType.IN)
+    _tree.set_margin_top(6)
+    _tree.set_margin_bottom(6)
+    tree_scroll.set_size_request(250, 0)  # enough for most names; the settings get the rest
+    style.add(tree_scroll, style.SIDEBAR)
 
-    tree_panel = Gtk.Box.new(Gtk.Orientation.VERTICAL, 0)
-    tree_panel.set_homogeneous(False)
-    tree_panel.pack_start(tree_scroll, True, True, 0)
-    tree_panel.pack_start(_details, False, False, 0)
+    _info.set_border_width(12)
 
-    panel = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 16)
-    panel.pack_start(tree_panel, False, False, 0)
+    panel = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 0)
+    panel.pack_start(tree_scroll, False, False, 0)
     panel.pack_start(_info, True, True, 0)
     panel.pack_start(_empty, True, True, 0)
-
-    vbox = Gtk.Box.new(Gtk.Orientation.VERTICAL, 8)
-    vbox.set_border_width(8)
-    vbox.pack_start(panel, True, True, 0)
-    vbox.show_all()
+    panel.show_all()
 
     _details.set_visible(False)
     _info.set_visible(False)
-    return vbox
+    return panel
 
 
 def _create_header_bar():
@@ -377,42 +343,49 @@ def _create(delete_action):
     window.add(vbox)
 
     geometry = Gdk.Geometry()
-    geometry.min_width = 600
-    geometry.min_height = 320
+    geometry.min_width = 720
+    geometry.min_height = 420
     window.set_geometry_hints(vbox, geometry, Gdk.WindowHints.MIN_SIZE)
+    window.set_default_size(920, 740)
     window.set_position(Gtk.WindowPosition.CENTER)
 
-    style = window.get_style_context()
-    style.add_class("solaar")
+    style.add(window, style.WINDOW)
 
     return window
 
 
 def _find_selected_device():
-    selection = _tree.get_selection()
-    model, item = selection.get_selected()
-    return model.get_value(item, Column.DEVICE) if item else None
+    item = _tree.get_selected_iter()
+    return _model.get_value(item, Column.DEVICE) if item else None
 
 
 def _find_selected_device_id():
-    selection = _tree.get_selection()
-    model, item = selection.get_selected()
+    item = _tree.get_selected_iter()
     if item:
         return _model.get_value(item, Column.PATH), _model.get_value(item, Column.NUMBER)
 
 
-# triggered by changing selection in the tree
-def _device_selected(selection):
-    model, item = selection.get_selected()
-    device = model.get_value(item, Column.DEVICE) if item else None
-    if device:
-        _update_info_panel(device, full=True)
-    else:
-        # When removing a receiver, one of its children may get automatically selected
-        # before the tree had time to remove them as well.
-        # Rather than chase around for another device to select, just clear the selection.
-        _tree.get_selection().unselect_all()
-        _update_info_panel(None, full=True)
+def _device_selected(item):
+    """Another row was selected in the device list, or None when the selected one was removed."""
+    device = _model.get_value(item, Column.DEVICE) if item else None
+    _update_info_panel(device or None, full=True)
+    if device and str(device.kind).lower() == "keyboard":
+        ui_async(_read_keyboard_layout, device)
+
+
+def _read_keyboard_layout(device):
+    """Which region a keyboard is for, so that its picture has the right keys."""
+    if device.online and device.keyboard_layout is not None:
+        GLib.idle_add(_setting_shown, device)
+
+
+def _setting_shown(device):
+    """A setting got a new value, which can change the colors the device has."""
+    if _window is None:
+        return
+    _tree.refresh_device(device)
+    if _find_selected_device() is device:
+        _update_picture(device)
 
 
 def _receiver_row(receiver_path, receiver=None):
@@ -501,8 +474,7 @@ def select(receiver_path, device_number=None):
     else:
         item = _device_row(receiver_path, device_number)
     if item:
-        selection = _tree.get_selection()
-        selection.select_iter(item)
+        _tree.select_iter(item)
     else:
         logger.warning("select(%s, %s) failed to find an item", receiver_path, device_number)
 
@@ -701,9 +673,7 @@ def _update_device_panel(device, panel, buttons, full=False):
         panel._battery.set_visible(True)
         battery_next_level = device.battery_info.next_level
         charging = device.battery_info.charging() if device.battery_info is not None else None
-        icon_name = icons.battery(battery_level, charging)
-        panel._battery._icon.set_from_icon_name(icon_name, _INFO_ICON_SIZE)
-        panel._battery._icon.set_sensitive(True)
+        panel._battery._icon.show_level(battery_level, charging)
         panel._battery._text.set_sensitive(is_online)
 
         if battery_voltage is not None:
@@ -741,10 +711,12 @@ def _update_device_panel(device, panel, buttons, full=False):
         if device.link_encrypted is True:
             panel._secure._text.set_text(_("encrypted"))
             panel._secure._icon.set_from_icon_name("security-high", _INFO_ICON_SIZE)
+            style.set_if(panel._secure, style.WARNING, False)
             panel._secure.set_tooltip_text(_("The wireless link between this device and its receiver is encrypted."))
         else:
             panel._secure._text.set_text(_("not encrypted"))
             panel._secure._icon.set_from_icon_name("security-low", _INFO_ICON_SIZE)
+            style.set_if(panel._secure, style.WARNING, True)
             panel._secure.set_tooltip_text(
                 _(
                     "The wireless link between this device and its receiver is not encrypted.\n"
@@ -754,6 +726,7 @@ def _update_device_panel(device, panel, buttons, full=False):
     else:
         panel._secure.set_visible(True)
         panel._secure._icon.set_visible(False)
+        style.set_if(panel._secure, style.WARNING, False)
         panel._secure._text.set_markup(f"<small>{_('offline')}</small>")
         panel._secure.set_tooltip_text("")
 
@@ -790,22 +763,20 @@ def _update_info_panel(device, full=False):
     # a device must be paired
     assert device
 
-    _info._title.set_markup(f"<b>{device.name}</b>")
-    icon_name = icons.device_icon_name(device.name, device.kind)
-    _info._icon.set_from_icon_name(icon_name, _DEVICE_ICON_SIZE)
+    _info._title.set_text(device.name)
+    _info._status.set_visible(device.kind is not None)
 
     if device.kind is None:
         _info._device.set_visible(False)
-        _info._icon.set_sensitive(True)
         _info._title.set_sensitive(True)
         _update_receiver_panel(device, _info._receiver, _info._buttons, full)
     else:
         _info._receiver.set_visible(False)
         is_online = bool(device.online)
-        _info._icon.set_sensitive(is_online)
         _info._title.set_sensitive(is_online)
         _update_device_panel(device, _info._device, _info._buttons, full)
 
+    _update_picture(device)
     _empty.set_visible(False)
     _info.set_visible(True)
 
@@ -814,16 +785,15 @@ def _update_info_panel(device, full=False):
 
 
 # window layout:
-#  +--------------------------------+
-#  |  tree      | receiver  | empty |
-#  |            | or device |       |
-#  |------------| status    |       |
-#  | details    |           |       |
-#  |--------------------------------|
-#  | (about)                        |
-#  +--------------------------------|
-# either the status or empty panel is visible at any point
-# the details panel can be toggle on/off
+#  +----------------------------------+
+#  |  device   | name, status, picture|
+#  |  list     |----------------------|
+#  |           | (details)            |
+#  |           |----------------------|
+#  |           | receiver or settings |
+#  +----------------------------------+
+# with nothing selected, the right-hand side is the empty panel
+# the details panel can be toggled on/off
 
 _model = None
 _tree = None
@@ -837,12 +807,14 @@ def init(show_window, hide_on_close):
     Gtk.Window.set_default_icon_name(NAME.lower())
 
     global _model, _tree, _details, _info, _empty, _window
+    style.install()
     _model = Gtk.TreeStore(*_COLUMN_TYPES)
-    _tree = _create_tree(_model)
+    _tree = DeviceList(_model, Column, _device_selected)
     _details = _create_details_panel()
     _info = _create_info_panel()
     _empty = _create_empty_panel()
     _window = _create(_hide if hide_on_close else destroy)
+    config_panel.on_setting_shown = _setting_shown
     if show_window:
         _window.present()
 
@@ -903,9 +875,6 @@ def update(device, need_popup=False, refresh=False):
         elif item:
             _model.remove(item)
             config_panel.clean(device)
-
-    # make sure all rows are visible
-    _tree.expand_all()
 
 
 def update_device(device, item, selected_device_id, need_popup, full=False):

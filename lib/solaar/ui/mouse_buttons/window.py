@@ -36,6 +36,7 @@ from gi.repository import Gtk  # NOQA: E402
 
 from solaar.i18n import _  # NOQA: E402
 
+from .. import style  # NOQA: E402
 from . import models  # NOQA: E402
 from .key_dialog import KeyDialog  # NOQA: E402
 
@@ -64,14 +65,21 @@ def _rgb(color: int) -> tuple[float, float, float]:
     return ((color >> 16) & 0xFF) / 255, ((color >> 8) & 0xFF) / 255, (color & 0xFF) / 255
 
 
-def draw_mouse(cr, model: models.MouseModel) -> None:
-    """Draw the mouse in the model's own coordinates."""
+def draw_mouse(cr, model: models.MouseModel, light: list[int] | None = None, plain: bool = False) -> None:
+    """Draw the mouse in the model's own coordinates. `light` holds the colors of its
+    light from left to right, if they are known. `plain` leaves out the lettering."""
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     for shape in model.shapes:
         cr.new_path()
         models.trace(cr, shape.path)
-        _x1, y1, _x2, y2 = cr.path_extents()
-        if "Z" in shape.path:
+        x1, y1, x2, y2 = cr.path_extents()
+        if shape.is_light and light:
+            fill = cairo.LinearGradient(x1, 0, x2, 0)
+            for i, color in enumerate(light):
+                fill.add_color_stop_rgb(i / max(1, len(light) - 1), *_rgb(color))
+            cr.set_source(fill)
+            cr.fill_preserve()
+        elif "Z" in shape.path:
             fill = cairo.LinearGradient(0, y1, 0, y2)
             fill.add_color_stop_rgb(0, *_rgb(shape.top))
             fill.add_color_stop_rgb(1, *_rgb(shape.bottom))
@@ -82,6 +90,8 @@ def draw_mouse(cr, model: models.MouseModel) -> None:
             cr.set_line_width(shape.width)
             cr.stroke()
     cr.new_path()
+    if plain:
+        return
     cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     cr.set_font_size(19)
     cr.set_source_rgb(0.08, 0.08, 0.09)
@@ -358,7 +368,8 @@ class MouseButtonsWindow:
     def __init__(self, key: Hashable, source) -> None:
         self._key = key
         self.view = MouseButtonsView(source)
-        self._window = Gtk.Window()
+        self._window = style.add(Gtk.Window(), style.WINDOW)
+        style.install()
         self._window.set_title(source.title)
         self._window.set_border_width(14)
         self._window.add(self.view)

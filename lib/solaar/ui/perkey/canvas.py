@@ -118,6 +118,7 @@ class KeyboardCanvas(Gtk.DrawingArea):
         self._motion_cell: BoundCell | None = None
         self._brush_path: list[int] = []
         self._dragging: bool = False
+        self._legends = True
         self.set_can_focus(True)
         self.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK
@@ -138,6 +139,22 @@ class KeyboardCanvas(Gtk.DrawingArea):
         self._geometry = keyboard_geometry(bound.matrix, bound.description)
         self._place_cells()
         self.queue_draw()
+
+    @property
+    def zones(self) -> list[int]:
+        return [bc.cell.zone_id for bc in (*self._bound.matrix, *self._bound.strip)] if self._bound else []
+
+    @property
+    def picture_size(self) -> tuple[int, int]:
+        return self._size
+
+    def draw_picture(self, cr, legends: bool = True) -> None:
+        """Draw the keyboard without any editing aids, on any cairo context."""
+        self._legends = legends
+        self._draw_case(cr)
+        for bc in (*self._bound.matrix, *self._bound.strip):
+            self._draw_cell(cr, bc)
+        self._legends = True
 
     def set_colors(self, colors: dict[int, int]) -> None:
         self._colors = dict(colors)
@@ -244,11 +261,7 @@ class KeyboardCanvas(Gtk.DrawingArea):
     def _on_draw(self, _widget, cr) -> bool:
         if not self._bound:
             return False
-        self._draw_case(cr)
-        for bc in self._bound.matrix:
-            self._draw_cell(cr, bc)
-        for bc in self._bound.strip:
-            self._draw_cell(cr, bc)
+        self.draw_picture(cr)
         if self._dragging and self._press_cell and self._motion_cell:
             tool = TOOLS.get(self._tool_name)
             if tool is not None:
@@ -322,6 +335,8 @@ class KeyboardCanvas(Gtk.DrawingArea):
         cr.set_line_width(1.0)
         cr.stroke()
         # the legend
+        if not self._legends:
+            return
         cr.set_source_rgb(*(_legend_rgb(color) if bc.bound else _rgb(0x55595F)))
         label = bc.cell.label or str(bc.cell.zone_id)
         if not (is_round and self._draw_icon(cr, label, cx + cw / 2, cy + ch / 2)):

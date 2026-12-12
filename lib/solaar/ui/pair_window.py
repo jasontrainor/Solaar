@@ -26,7 +26,8 @@ from logitech_receiver import hidpp10_constants
 from solaar.i18n import _
 from solaar.i18n import ngettext
 
-from . import icons
+from . import style
+from .device_picture import DevicePicture
 
 logger = logging.getLogger(__name__)
 
@@ -180,8 +181,9 @@ def _show_passcode(assistant, receiver, passkey):
         assistant,
         Gtk.AssistantPageType.PROGRESS,
         intro_text,
-        "preferences-desktop-peripherals",
+        None,
         page_text,
+        receiver,
     )
     assistant.set_page_complete(page, True)
     assistant.next_page()
@@ -189,6 +191,8 @@ def _show_passcode(assistant, receiver, passkey):
 
 def _create_assistant(receiver, ok, finish, title, text):
     assistant = Gtk.Assistant()
+    style.install()
+    style.add(assistant, style.WINDOW)
     assistant.set_title(title)
     assistant.set_icon_name("list-add")
     assistant.set_size_request(400, 240)
@@ -199,8 +203,9 @@ def _create_assistant(receiver, ok, finish, title, text):
             assistant,
             Gtk.AssistantPageType.PROGRESS,
             title,
-            "preferences-desktop-peripherals",
+            None,
             text,
+            receiver,
         )
         spinner = Gtk.Spinner()
         spinner.set_visible(True)
@@ -222,16 +227,8 @@ def _create_success_page(assistant, device):
             hbox.show_all()
         return False
 
-    page = _create_page(assistant, Gtk.AssistantPageType.SUMMARY)
-    header = Gtk.Label(label=_("Found a new device:"))
-    page.pack_start(header, False, False, 0)
-    device_icon = Gtk.Image()
-    icon_name = icons.device_icon_name(device.name, device.kind)
-    device_icon.set_from_icon_name(icon_name, icons.LARGE_SIZE)
-    page.pack_start(device_icon, True, True, 0)
-    device_label = Gtk.Label()
-    device_label.set_markup(f"<b>{device.name}</b>")
-    page.pack_start(device_label, True, True, 0)
+    header = _("Found a new device:") + "\n" + device.name
+    page = _create_page(assistant, Gtk.AssistantPageType.SUMMARY, header, picture_of=device)
     hbox = Gtk.HBox(homogeneous=False, spacing=8)
     hbox.pack_start(Gtk.Label(label=" "), False, False, 0)
     hbox.set_property("expand", False)
@@ -258,22 +255,34 @@ def _create_failure_page(assistant, error) -> None:
     assistant.commit()
 
 
-def _create_page(assistant, kind, header=None, icon_name=None, text=None) -> Gtk.VBox:
-    p = Gtk.VBox(homogeneous=False, spacing=8)
+def _create_page(assistant, kind, header=None, icon_name=None, text=None, picture_of=None) -> Gtk.VBox:
+    p = Gtk.VBox(homogeneous=False, spacing=16)
+    p.set_border_width(12)
     assistant.append_page(p)
     assistant.set_page_type(p, kind)
     if header:
-        item = Gtk.HBox(homogeneous=False, spacing=16)
+        item = style.add(Gtk.HBox(homogeneous=False, spacing=16), style.BANNER)
         p.pack_start(item, False, True, 0)
-        label = Gtk.Label(label=header)
+        label = Gtk.Label(label=header, xalign=0.0)
         label.set_line_wrap(True)
-        item.pack_start(label, True, True, 0)
+        label.set_max_width_chars(30)
+        style.add(label, style.BANNER_TITLE)
+        item.pack_start(label, True, True, 18)
+        if picture_of is not None:
+            picture = DevicePicture(160, 110)
+            picture.set_margin_top(12)
+            picture.set_margin_bottom(12)
+            picture.set_device(picture_of)
+            item.pack_start(picture, False, False, 12)
         if icon_name:
             icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
-            item.pack_start(icon, False, False, 0)
+            icon.set_margin_top(18)
+            icon.set_margin_bottom(18)
+            item.pack_start(icon, False, False, 18)
     if text:
-        label = Gtk.Label(label=text)
+        label = Gtk.Label(label=text, xalign=0.0)
         label.set_line_wrap(True)
+        label.set_max_width_chars(70)
         p.pack_start(label, False, False, 0)
     p.show_all()
     return p

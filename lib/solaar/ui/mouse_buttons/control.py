@@ -221,5 +221,8 @@ class MouseButtonsControl(Gtk.Box):
         return (getattr(device, "unitId", None) or getattr(device, "serial", None) or id(self), name)
 
     def _on_open(self, _btn) -> None:
+        self.open_window()
+
+    def open_window(self) -> None:
         self.source.allowed = self.get_sensitive()
         window_mod.open_window(self._key(), self.source)

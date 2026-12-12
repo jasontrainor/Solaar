@@ -47,6 +47,7 @@ from logitech_receiver.settings_validator import Range
 from solaar.i18n import _
 from solaar.ui import rule_actions
 from solaar.ui import rule_conditions
+from solaar.ui import style
 from solaar.ui.rule_base import RuleComponentUI
 from solaar.ui.rule_base import norm
 from solaar.ui.rule_conditions import ConditionUI
@@ -569,7 +570,9 @@ class DiversionDialog:
         window = Gtk.Window()
         window.set_title(_("Solaar Rule Editor"))
         window.connect(GtkSignal.DELETE_EVENT.value, self._closing)
-        vbox = Gtk.VBox()
+        window.set_titlebar(self._create_header_bar())
+        vbox = Gtk.VBox(spacing=12)
+        vbox.set_border_width(12)
 
         self.top_panel, self.view = self._create_top_panel()
         for col in self._create_view_columns():
@@ -595,7 +598,9 @@ class DiversionDialog:
                 for rc_class, rc_ui_class in COMPONENT_UI.items()
             }
         )
-        vbox.pack_start(self.selected_rule_edit_panel, False, False, 10)
+        edit_card = style.add(Gtk.VBox(), style.CARD)
+        edit_card.pack_start(self.selected_rule_edit_panel, False, False, 12)
+        vbox.pack_start(edit_card, False, False, 0)
 
         self.model = self._create_model()
         self.view.set_model(self.model)
@@ -606,6 +611,7 @@ class DiversionDialog:
         geometry = Gdk.Geometry()
         geometry.min_width = 600  # don't ask for so much space
         geometry.min_height = 400
+        window.set_default_size(760, 600)
         window.set_geometry_hints(None, geometry, Gdk.WindowHints.MIN_SIZE)
         window.set_position(Gtk.WindowPosition.CENTER)
 
@@ -613,8 +619,8 @@ class DiversionDialog:
 
         window.connect(GtkSignal.DELETE_EVENT.value, lambda w, e: w.hide_on_delete() or True)
 
-        style = window.get_style_context()
-        style.add_class("solaar")
+        style.install()
+        style.add(window, style.WINDOW)
         self.window = window
         self._editing_component = None
 
@@ -651,10 +657,26 @@ class DiversionDialog:
             self.save_btn.set_sensitive(False)
             self.discard_btn.set_sensitive(False)
 
+    def _create_header_bar(self):
+        self.save_btn = Gtk.Button(label=_("Save changes"))
+        style.add(self.save_btn, "suggested-action")
+        self.discard_btn = Gtk.Button(label=_("Discard changes"))
+        self.save_btn.connect(GtkSignal.CLICKED.value, lambda *_args: self._save_yaml_file())
+        self.discard_btn.connect(GtkSignal.CLICKED.value, lambda *_args: self._reload_yaml_file())
+        header = Gtk.HeaderBar()
+        header.set_title(_("Solaar Rule Editor"))
+        header.set_show_close_button(True)
+        for button in (self.save_btn, self.discard_btn):
+            button.set_sensitive(False)
+            button.set_valign(Gtk.Align.CENTER)
+            header.pack_end(button)
+        return header
+
     def _create_top_panel(self):
         sw = Gtk.ScrolledWindow()
-        sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.ALWAYS)
-        view = Gtk.TreeView()
+        sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sw.set_border_width(6)
+        view = style.add(Gtk.TreeView(), style.TREE)
         view.set_headers_visible(False)
         view.set_enable_tree_lines(True)
         view.set_reorderable(False)
@@ -665,30 +687,10 @@ class DiversionDialog:
         sw.add(view)
         sw.set_size_request(0, 300)  # don't ask for so much height
 
-        button_box = Gtk.HBox(spacing=20)
-        self.save_btn = Gtk.Button.new_from_icon_name("document-save", Gtk.IconSize.BUTTON)
-        self.save_btn.set_label(_("Save changes"))
-        self.save_btn.set_always_show_image(True)
-        self.save_btn.set_sensitive(False)
-        self.save_btn.set_valign(Gtk.Align.CENTER)
-        self.discard_btn = Gtk.Button.new_from_icon_name("document-revert", Gtk.IconSize.BUTTON)
-        self.discard_btn.set_label(_("Discard changes"))
-        self.discard_btn.set_always_show_image(True)
-        self.discard_btn.set_sensitive(False)
-        self.discard_btn.set_valign(Gtk.Align.CENTER)
-        self.save_btn.connect(GtkSignal.CLICKED.value, lambda *_args: self._save_yaml_file())
-        self.discard_btn.connect(GtkSignal.CLICKED.value, lambda *_args: self._reload_yaml_file())
-        button_box.pack_start(self.save_btn, False, False, 0)
-        button_box.pack_start(self.discard_btn, False, False, 0)
-        button_box.set_halign(Gtk.Align.CENTER)
-        button_box.set_valign(Gtk.Align.CENTER)
-        button_box.set_size_request(0, 50)
+        card = style.add(Gtk.VBox(), style.CARD)
+        card.pack_start(sw, True, True, 0)
 
-        vbox = Gtk.VBox()
-        vbox.pack_start(button_box, False, False, 0)
-        vbox.pack_start(sw, True, True, 0)
-
-        return vbox, view
+        return card, view
 
     def _create_model(self):
         model = Gtk.TreeStore(RuleComponentWrapper)
@@ -700,7 +702,7 @@ class DiversionDialog:
 
     def _create_view_columns(self):
         cell_icon = Gtk.CellRendererPixbuf()
-        cell1 = Gtk.CellRendererText()
+        cell1 = Gtk.CellRendererText(ypad=5)
         col1 = Gtk.TreeViewColumn("Type")
         col1.pack_start(cell_icon, False)
         col1.pack_start(cell1, True)

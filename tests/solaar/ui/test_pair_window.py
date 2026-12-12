@@ -30,6 +30,7 @@ class Receiver:
     pairing: receiver.Pairing = field(default_factory=receiver.Pairing)
     pairable: bool = True
     _remaining_pairings: Optional[int] = None
+    kind: Any = None  # as for real receivers
 
     def reset_pairing(self):
         self.receiver = receiver.Pairing()

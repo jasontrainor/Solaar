@@ -121,13 +121,16 @@ Under Wayland it is drawn through XWayland, because a Wayland window can't choos
 - Brush, Rect and Fill tools are labeled, with a hint describing what the active tool will do.
 
 ### Main window
-- Settings are in collapsible groups: Pointer and Scrolling, Buttons and Keys, Lighting, Audio,
-  Device and Other. Folded groups are remembered per device.
+- A **banner for each device** with its picture, name, battery and link. Mice and keyboards are drawn as in the button
+  mapping and per-key lighting windows, in the colors they have now where Solaar controls them. Click the picture to open
+  the window for mapping the buttons or changing the colors.
+- The **device list** shows a small picture, the battery level and whether a device is offline.
+- Settings are in collapsible cards: Pointer and Scrolling, Buttons and Keys, Lighting, Audio,
+  Device and Other. Folded cards are remembered per device.
 - Settings are editable straight away. The old three-state lock icon is now a small menu at the
   end of each row with Editable, Locked and Ignored. Only locked and ignored rows show an icon.
 - Rule Editor, About and Quit are in a header bar instead of a row of buttons at the bottom.
-- Battery, link and light level sit on one line, and the device list is narrower.
-- The scrollbar no longer covers the controls at the right-hand edge.
+- The Rule Editor and the pairing window have the same look. It follows the desktop's light or dark theme.
 
 ### Fixes
 - A query like `solaar config <device> per-key-lighting <KEY>` no longer wipes every saved key color.

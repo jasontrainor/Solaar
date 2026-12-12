@@ -34,6 +34,7 @@ from gi.repository import Gtk  # NOQA: E402
 
 from solaar.i18n import _  # NOQA: E402
 
+from .. import style  # NOQA: E402
 from .editor import PerKeyEditor  # NOQA: E402
 from .layout import Layout  # NOQA: E402
 from .protocol import PerKeyColorSink  # NOQA: E402
@@ -87,7 +88,8 @@ class PerKeyEditorDialog:
         # natural size cleanly on first show.
         self._destroy()
         self._sink = sink
-        self._window = Gtk.Window()
+        self._window = style.add(Gtk.Window(), style.WINDOW)
+        style.install()
         self._window.set_title(_("Per-key Lighting") + " — " + sink.title)
         self._window.connect(GtkSignal.DELETE_EVENT.value, self._on_delete)
         self._window.connect(GtkSignal.KEY_PRESS_EVENT.value, self._on_key_press)
