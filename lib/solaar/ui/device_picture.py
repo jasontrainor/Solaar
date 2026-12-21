@@ -14,9 +14,8 @@
 ## with this program; if not, write to the Free Software Foundation, Inc.,
 ## 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-"""A picture of a device: the drawing from the button mapping window for mice, and
-the one from the per-key lighting editor for keyboards, in the device's own
-colors where Solaar controls them. Other devices get their icon.
+"""Use the device's mapping or lighting editor drawing for its picture, in the
+device's own colors where Solaar controls them. Other devices get their icon.
 """
 
 from __future__ import annotations
@@ -34,8 +33,10 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk  # NOQA: E402
 from gi.repository import Gtk  # NOQA: E402
 from logitech_receiver import rgb_power  # NOQA: E402
+from logitech_receiver.settings_templates import is_mx_keys  # NOQA: E402
 
 from . import icons  # NOQA: E402
+from .keyboard_mapping.picture import MXKeysPicture  # NOQA: E402
 from .mouse_buttons import models  # NOQA: E402
 from .mouse_buttons.models import Shape  # NOQA: E402
 from .mouse_buttons.window import draw_mouse  # NOQA: E402
@@ -132,7 +133,9 @@ def mouse_light(colors: dict[int, int], base: int) -> list[int] | None:
     return [colors.get(zone, base) for zone in (3, 4, 8, 7, 6, 5, 2, 1)]
 
 
-def _keyboard_canvas(device) -> KeyboardCanvas | None:
+def _keyboard_canvas(device) -> KeyboardCanvas | MXKeysPicture | None:
+    if is_mx_keys(device):
+        return MXKeysPicture()
     per_key = _setting(device, PER_KEY)
     names = [str(n) for n in (device.name, getattr(device, "codename", None)) if n]
     if per_key is not None:
@@ -165,7 +168,7 @@ class DevicePicture(Gtk.DrawingArea):
         super().__init__()
         self._device = None
         self._small = small
-        self._keyboard: KeyboardCanvas | None = None
+        self._keyboard: KeyboardCanvas | MXKeysPicture | None = None
         self._drawn_for = None
         self._room = (width, height)
         self.set_size_request(width, height)
@@ -217,6 +220,8 @@ class DevicePicture(Gtk.DrawingArea):
         colors, base = light_colors(device)
         if model is not None:
             draw_mouse(cr, model, light=mouse_light(colors, base), plain=self._small)
+        elif isinstance(self._keyboard, MXKeysPicture):
+            self._keyboard.draw_picture(cr, legends=not self._small)
         else:
             # every key needs a color here, as "no color" is only for the editor
             self._keyboard.set_colors({z: colors.get(z, base) for z in self._keyboard.zones})

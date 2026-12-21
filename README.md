@@ -17,7 +17,7 @@ support them, but have had less testing.
 </p>
 
 **Contents:** [What this fork adds](#what-this-fork-adds) · [Install](#install) ·
-[Button mapping](#button-mapping) · [On-screen DPI](#on-screen-dpi) · [Lighting](#lighting) ·
+[Button mapping](#button-mapping) · [MX Keys mapping](#mx-keys-mapping) · [On-screen DPI](#on-screen-dpi) · [Lighting](#lighting) ·
 [Main window](#main-window) · [Fixes](#fixes) · [Development](#development) ·
 [Documentation](#documentation)
 
@@ -26,6 +26,7 @@ support them, but have had less testing.
 | Feature | What it does |
 |---|---|
 | [Button mapping](#button-mapping) | Choose what each mouse button does on a picture of the mouse, including keys and shortcuts |
+| [MX Keys mapping](#mx-keys-mapping) | Click a highlighted key on the keyboard to assign a shortcut or media control |
 | [On-screen DPI](#on-screen-dpi) | Shows the new DPI on screen when you change it with the mouse |
 | [Per-key lighting editor](#per-key-lighting-editor) | Paint colors on a picture of the keyboard, and save them as themes |
 | [Idle lighting](#idle-lighting-and-led-control) | Dim the lights or turn them off when the device isn't in use |
@@ -105,6 +106,32 @@ solaar config "G502 X PLUS" onboard-buttons 4 Back
 ```
 
 </details>
+
+## MX Keys mapping
+
+Select the original full-size **MX Keys** (Bluetooth B35B or Unifying 408A). Click its picture or open
+*Buttons and Keys → Map keys…*. The map uses the desktop's primary keyboard layout for the printable keys.
+
+<p align="center">
+<img src="docs/screenshots/fork/key-mapping.png" width="90%" alt="MX Keys with Italian legends and F4 linked to Discord’s Toggle Deafen action in GNOME"/>
+</p>
+
+- Click a highlighted key and choose an action, or double-click it to record a shortcut. Hover to see the current action.
+  An orange dot marks a changed key. Changes apply immediately.
+- On GNOME, *Assigned action* also lists compatible global shortcuts registered by apps. For example, select **F4**
+  and choose **Discord · Toggle Deafen**. Solaar follows the first supported shortcut for that action as GNOME's
+  settings or primary keymap change. If the shortcut is removed or unsupported, the link stays saved and the key
+  remains inactive until a usable shortcut returns. Keep the target app running.
+- The keyboard exposes 22 controls, including the special actions on F1–F12, volume up, Easy-Switch, the four
+  keys above the number pad and the left and right arrows. If F1–F12 are primary, hold Fn to use the special actions.
+  Assigning an Easy-Switch key replaces its computer-switching action on this host.
+- *Restore default* returns the selected key to its usual function. *Reset mappings…* restores all shortcuts and
+  disabled keys while keeping keys set to *Divert to rules*. Use that option to handle a key in the Rule Editor.
+- Direct assignments appear in *Key Mapping* and are saved under `divert-keys` in `config.yaml`. They do not create
+  entries in *Custom Rules*. *Key or shortcut…* saves a fixed combination of physical keys. On an Italian layout,
+  `backslash` is the key to the left of 1, while `ù` is next to Enter.
+- Solaar saves assignments per device. Keep it running to use them. Shortcuts and media controls require write access
+  to `/dev/uinput`.
 
 ## On-screen DPI
 
@@ -187,7 +214,7 @@ add it to `~/.config/solaar/rules.yaml`:
 ## Main window
 
 - Each device has a banner with its picture, battery and connection. Mice and keyboards are shown in their current colors
-  where Solaar controls them. Click the picture to map the buttons or change the colors.
+  where Solaar controls them. Click the picture to map the buttons or keys, or change the colors.
 - The device list shows each device's picture and battery level, and whether it is offline.
 - Settings are grouped into cards that fold away, and Solaar remembers which are folded for each device.
 - Settings can be changed straight away. The menu at the end of each row can lock a setting, or have Solaar ignore it.

@@ -507,10 +507,10 @@ class ReprogrammableKeyV4(ReprogrammableKey):
             self._getCidReporting()
         return MappingFlag(self._mapping_flags)
 
-    def set_diverted(self, value: bool) -> None:
+    def set_diverted(self, value: bool) -> bool:
         """If set, the control is diverted temporarily and reports presses as HID++ events."""
         flags = {MappingFlag.DIVERTED: value}
-        self._setCidReporting(flags=flags)
+        return self._setCidReporting(flags=flags)
 
     def set_persistently_diverted(self, value: bool) -> None:
         """If set, the control is diverted permanently and reports presses as HID++ events."""
@@ -590,26 +590,29 @@ class ReprogrammableKeyV4(ReprogrammableKey):
                 )
             bfield |= mapping_flag.value if activated else 0
             bfield |= mapping_flag.value << 1  # The 'Xvalid' bit
-            if self._mapping_flags:  # update flags if already read
-                if activated:
-                    self._mapping_flags |= mapping_flag.value
-                else:
-                    self._mapping_flags &= ~mapping_flag.value
 
         if remap != 0 and remap not in self.remappable_to:
             raise exceptions.FeatureNotSupported(
                 msg=f'Tried to remap control "{self.key}" to a control ID {remap} which it is not remappable to '
                 + f"on device {self._device}."
             )
-        if remap != 0:  # update mapping if changing (even if not already read)
-            self._mapped_to = remap
-
         pkt = tuple(struct.pack("!HBH", self._cid, bfield & 0xFF, remap))
         # TODO: to fully support version 4 of REPROG_CONTROLS_V4, append `(bfield >> 8) & 0xff` here.
         # But older devices might behave oddly given that byte, so we don't send it.
         ret = self._device.feature_request(SupportedFeature.REPROG_CONTROLS_V4, 0x30, *pkt)
-        if ret is None or struct.unpack("!BBBBB", ret[:5]) != pkt and logger.isEnabledFor(logging.DEBUG):
+        if ret is None:
+            return False
+        if ret[:5] != bytes(pkt) and logger.isEnabledFor(logging.DEBUG):
             logger.debug(f"REPROG_CONTROLS_v4 setCidReporting on device {self._device} didn't echo request packet.")
+        if self._mapping_flags is not None:
+            for flag, activated in flags.items():
+                if activated:
+                    self._mapping_flags |= flag.value
+                else:
+                    self._mapping_flags &= ~flag.value
+        if remap:
+            self._mapped_to = remap
+        return True
 
 
 class PersistentRemappableAction:

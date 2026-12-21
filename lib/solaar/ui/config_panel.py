@@ -72,7 +72,8 @@ def _write_async(setting, value, sbox, sensitive=True, key=None):
                 v = setting.write(v)
             else:
                 v = setting.write_key_value(key, v)
-                v = {key: v}
+                if v is not None:
+                    v = {key: v}
         except Exception:
             v = None
         if sb:
@@ -1486,6 +1487,7 @@ _EDITORS = (
     ("host-buttons", _("Click to map the buttons")),
     ("onboard-buttons", _("Click to map the buttons")),
     ("per-key-lighting", _("Click to change the colors")),
+    ("divert-keys", _("Click to map the keys")),
 )
 
 

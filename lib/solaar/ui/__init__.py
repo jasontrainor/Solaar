@@ -36,6 +36,7 @@ from . import diversion_rules
 from . import dpi_osd
 from . import tray
 from . import window
+from .keyboard_mapping import app_shortcuts
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio  # NOQA: E402
@@ -64,6 +65,7 @@ def _startup(app, startup_hook, use_tray, show_window):
     if use_tray:
         tray.init(lambda _ignore: window.destroy())
     window.init(show_window, use_tray)
+    app_shortcuts.registry.start()
     startup_hook()
 
 
@@ -93,6 +95,7 @@ def _command_line(app, command_line):
 def _shutdown(_app, shutdown_hook):
     logger.debug("shutdown")
     shutdown_hook()
+    app_shortcuts.registry.stop()
     common.stop_async()
     tray.destroy()
     dpi_osd.uninit()
