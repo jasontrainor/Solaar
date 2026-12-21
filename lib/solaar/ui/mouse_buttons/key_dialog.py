@@ -14,7 +14,7 @@
 ## with this program; if not, write to the Free Software Foundation, Inc.,
 ## 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-"""A small window to choose a key or combination for a mouse button, by pressing it
+"""A small window to choose a key or combination for a mapping, by pressing it
 or, for those the desktop keeps to itself (Alt+Tab, Super...), from a list.
 """
 
@@ -50,9 +50,18 @@ class KeyDialog(Gtk.Dialog):
     """Calls on_chosen(code, media) with a key combination (media None), or with a
     media key's HID consumer usage (code None)."""
 
-    def __init__(self, parent, title: str, code: int | None, on_chosen: Callable[[int | None, int | None], None]) -> None:
+    def __init__(
+        self,
+        parent,
+        title: str,
+        code: int | None,
+        on_chosen: Callable[[int | None, int | None], None],
+        *,
+        key_name: Callable[[int], str] = button_keys.key_name,
+    ) -> None:
         super().__init__(title=title, transient_for=parent, modal=True, destroy_with_parent=True)
         self._on_chosen = on_chosen
+        self._key_name = key_name
         self._code = code or 0
         self._media: int | None = None
         self._down = 0  # modifiers being held
@@ -84,7 +93,7 @@ class KeyDialog(Gtk.Dialog):
         self._key = Gtk.ComboBoxText()
         self._key.append("0", _("No other key"))
         for usage in button_keys.KEYS:
-            self._key.append(str(usage), button_keys.key_name(usage))
+            self._key.append(str(usage), self._key_name(usage))
         self._key.set_wrap_width(6)  # a grid, as there are about a hundred
         self._key.connect(GtkSignal.CHANGED.value, self._on_picked)
         row.pack_start(self._key, False, False, 0)
@@ -97,7 +106,7 @@ class KeyDialog(Gtk.Dialog):
         self.show_all()
 
     def _show(self) -> None:
-        name = button_keys.MEDIA[self._media][0] if self._media else button_keys.key_name(self._code)
+        name = button_keys.MEDIA[self._media][0] if self._media else self._key_name(self._code)
         self._shown.set_markup(
             f"<span size='x-large' weight='bold'>{GLib.markup_escape_text(name or _('Press a key…'))}</span>"
         )

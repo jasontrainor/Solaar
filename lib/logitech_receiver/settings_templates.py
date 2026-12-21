@@ -21,6 +21,7 @@ import socket
 import struct
 import traceback
 
+from threading import Lock
 from time import sleep
 from time import time
 from typing import Callable
@@ -904,7 +905,7 @@ _HOST_DEFAULT_FOR_FACTORY = {
 }
 _HOST_SCROLL_DELAY_MS = 350  # held wheel tilt: first repeat after this
 _HOST_SCROLL_REPEAT_MS = 100  # then this often
-_HOST_KEY_CHECK_MS = 500  # how often to check that a mouse holding a key down is still there
+_HOST_KEY_CHECK_MS = 500  # how often to check that a device holding a key down is still there
 _HOST_DPI_FALLBACK = ([400, 800, 1600, 3200], 1600, 400)  # levels, default, shift
 _HOST_STOCK_KEY = "_host-buttons-stock"  # the mouse's own button table, saved before Solaar first changes it
 
@@ -933,7 +934,49 @@ def host_button_dpi_levels(device):
     return _HOST_DPI_FALLBACK
 
 
-class HostButtons(settings.Settings):
+class _HostKeyActions:
+    """Hold synthetic keys until the physical key or button is released."""
+
+    def __init__(self, device, rw, validator):
+        super().__init__(device, rw, validator)
+        self._keys_held = {}  # slot or control ID -> Linux key codes
+        self._key_timer = None
+
+    def _key_action(self, slot, action, pressed):
+        self._release_keys(slot)
+        if not pressed:
+            return
+        if action & ~0xFFFF == HostButtonChoices.MEDIA_BASE:
+            codes = button_keys.media_evdev_codes(action & 0xFFFF)
+        else:
+            codes = button_keys.key_evdev_codes(action & 0xFFFF)
+        already_held = {code for others in list(self._keys_held.values()) for code in others}
+        self._keys_held[slot] = codes
+        for code in codes:
+            if code not in already_held:
+                diversion.simulate_key(code + 8, 1)  # it takes X11 key codes
+        if self._key_timer is None:
+            self._key_timer = diversion.GLib.timeout_add(_HOST_KEY_CHECK_MS, self._check_keys_held)
+
+    def _release_keys(self, slot=None):
+        for s in [slot] if slot is not None else list(self._keys_held):
+            codes = self._keys_held.pop(s, [])
+            still_held = {code for others in list(self._keys_held.values()) for code in others}
+            for code in reversed(codes):
+                if code not in still_held:
+                    diversion.simulate_key(code + 8, 0)
+
+    def _check_keys_held(self):
+        """A disconnected device can't report releases, leaving keys stuck."""
+        if self._keys_held and not self._device.online:
+            self._release_keys()
+        if self._keys_held:
+            return True
+        self._key_timer = None
+        return False
+
+
+class HostButtons(_HostKeyActions, settings.Settings):
     """Button mapping done by Solaar with the mouse in host mode (Onboard
     Profiles = Disabled), using the MOUSE BUTTON SPY feature (0x8110):
 
@@ -1004,8 +1047,11 @@ class HostButtons(settings.Settings):
         self._held = 0  # bitmask of buttons held, from the last spy event
         self._shift_restore = None  # DPI to go back to when DPI Shift is released
         self._scroll_timers = {}  # slot -> GLib source repeating a held wheel tilt
-        self._keys_held = {}  # slot -> Linux key codes it is holding down
-        self._key_timer = None  # GLib source checking on the mouse while keys are held
+
+    def _release_keys(self, slot=None):
+        super()._release_keys(slot)
+        if slot is None:
+            self._held = 0
 
     def effective_action(self, slot):
         """What button `slot` (1-based) does: its choice, with Default resolved
@@ -1096,7 +1142,6 @@ class HostButtons(settings.Settings):
                 device.remove_notification_handler(self.name)
             except KeyError:
                 pass
-        self._held = 0
         return True
 
     def _handle_notification(self, device, n):
@@ -1149,41 +1194,6 @@ class HostButtons(settings.Settings):
             source = self._scroll_timers.pop(s, None)
             if source is not None:
                 diversion.GLib.source_remove(source)
-
-    # --- keys: held down for as long as the button is ---
-
-    def _key_action(self, slot, action, pressed):
-        self._release_keys(slot)
-        if not pressed:
-            return
-        if action & ~0xFFFF == HostButtonChoices.MEDIA_BASE:
-            codes = button_keys.media_evdev_codes(action & 0xFFFF)
-        else:
-            codes = button_keys.key_evdev_codes(action & 0xFFFF)
-        self._keys_held[slot] = codes
-        for code in codes:
-            diversion.simulate_key(code + 8, 1)  # it takes X11 key codes
-        if self._key_timer is None:
-            self._key_timer = diversion.GLib.timeout_add(_HOST_KEY_CHECK_MS, self._check_keys_held)
-
-    def _release_keys(self, slot=None):
-        for s in [slot] if slot is not None else list(self._keys_held):
-            codes = self._keys_held.pop(s, [])
-            still_held = {code for others in list(self._keys_held.values()) for code in others}
-            for code in reversed(codes):
-                if code not in still_held:
-                    diversion.simulate_key(code + 8, 0)
-
-    def _check_keys_held(self):
-        """A mouse that goes out of reach can't report the button being let go,
-        which would leave the key repeating forever."""
-        if self._keys_held and not self._device.online:
-            self._release_keys()
-            self._held = 0
-        if self._keys_held:
-            return True
-        self._key_timer = None
-        return False
 
     def _button_action(self, action, pressed):
         device = self._device
@@ -1606,6 +1616,15 @@ class MouseGesturesXY(settings.RawXYProcessing):
             logger.debug("mouse gesture move event %d %d %s", x, y, self.data)
 
 
+def is_mx_keys(device):
+    """The original full-size MX Keys, using only already-known identifiers."""
+    if getattr(device, "product_id", None) in ("B35B", "b35b", 0xB35B) or getattr(device, "wpid", None) in ("408A", "408a"):
+        return True
+    # Device.name and Device.codename may otherwise do I/O on the UI thread.
+    known = getattr(device, "__dict__", {})
+    return any(known.get(k) in ("MX Keys Keyboard", "MX Keys") for k in ("_name", "_codename", "name", "codename"))
+
+
 class DivertKeys(settings.Settings):
     name = "divert-keys"
     label = _("Key/Button Diversion")
@@ -1616,10 +1635,17 @@ class DivertKeys(settings.Settings):
     choices_gesture = common.NamedInts(**{_("Regular"): 0, _("Diverted"): 1, _("Mouse Gestures"): 2})
     choices_divert = common.NamedInts(**{_("Regular"): 0, _("Diverted"): 1})
 
+    @classmethod
+    def build(cls, device):
+        if cls is DivertKeys and is_mx_keys(device):
+            return KeyboardMapping.build(device)
+        return super().build(device)
+
     class rw_class:
-        def __init__(self, feature):
+        def __init__(self, feature, require_ack=False):
             self.feature = feature
             self.kind = settings.FeatureRW.kind
+            self.require_ack = require_ack
 
         def read(self, device, key):
             key_index = device.keys.index(key)
@@ -1629,13 +1655,10 @@ class DivertKeys(settings.Settings):
         def write(self, device, key, data_bytes):
             key_index = device.keys.index(key)
             key_struct = device.keys[key_index]
-            key_struct.set_diverted(common.bytes2int(data_bytes) != 0)  # not regular
-            return True
+            ack = key_struct.set_diverted(common.bytes2int(data_bytes) != 0)  # not regular
+            return ack or not self.require_ack
 
     class validator_class(settings_validator.ChoicesMapValidator):
-        def __init__(self, choices, key_byte_count=2, byte_count=1, mask=0x01):
-            super().__init__(choices, key_byte_count, byte_count, mask)
-
         def prepare_write(self, key, new_value):
             if self.gestures and new_value != 2:  # mouse gestures
                 self.gestures.stop(key)
@@ -1668,10 +1691,201 @@ class DivertKeys(settings.Settings):
                             choices[key.key] = setting_class.choices_divert
             if not choices:
                 return None
-            validator = cls(choices, key_byte_count=2, byte_count=1, mask=0x01)
+            validator = cls(choices, key_byte_count=2, mask=0x01)
             validator.sliding = sliding
             validator.gestures = gestures
             return validator
+
+
+class KeyboardMapping(_HostKeyActions, DivertKeys):
+    """MX Keys reports diverted controls but cannot store shortcut assignments.
+
+    Keep the existing divert-keys map. Regular (0) and Diverted (1) retain their
+    meanings, while Disabled and shortcuts consume the control before rules run.
+    GNOME shortcuts are saved by ID and resolved on each new key press.
+    """
+
+    label = _("Key Mapping")
+    description = _("Assign keys, shortcuts or media controls, or divert a key to the Rule Editor. Shortcuts require Solaar.")
+    editor_class = "solaar.ui.keyboard_mapping.control:KeyboardMappingControl"
+    live_readable = False
+    rw_options = {"require_ack": True}
+    app_shortcuts: dict[str, int] = {}  # GTK replaces the whole snapshot when bindings change
+
+    class _Choices(HostButtonChoices):
+        @classmethod
+        def key_code(cls, value):
+            # A live binding isn't a fixed key combination for the shortcut editor.
+            return None if isinstance(value, str) else super().key_code(value)
+
+        def __getitem__(self, index):
+            if isinstance(index, str) and index.startswith("gnome/"):
+                return index  # keep the stable ID visible in CLI output
+            return super().__getitem__(index)
+
+    choices_divert = _Choices(
+        {
+            _("Regular"): 0,
+            _("Diverted"): 1,
+            _("Disabled"): 4,
+            **{name: HostButtonChoices.MEDIA_BASE | usage for usage, (name, _e) in button_keys.MEDIA.items()},
+        }
+    )
+
+    def __init__(self, device, rw, validator):
+        super().__init__(device, rw, validator)
+        # Reports, edits and the disconnect timer run on different threads.
+        # Never hold this lock across a request to the keyboard.
+        self._key_lock = Lock()
+        self._active = {}  # only controls actually taken over by the map
+        self._rule_keys = set()
+        self.unapplied = set()  # saved assignments still waiting for a successful write
+        self._missing_input = set()  # subset that could not create the virtual keyboard
+        self.uinput_failed = False
+
+    def read(self, cached=True):
+        # A forced hardware read only returns the diversion bit, losing the shortcut.
+        return super().read(cached=True)
+
+    def read_key(self, key, cached=True):
+        return (self.read() or {}).get(int(key))
+
+    def write_key_value(self, key, value, save=True):
+        if isinstance(key, str) and key.isdecimal():
+            key = int(key)  # remote CLI requests send a numeric string
+        if not isinstance(key, int):
+            return None
+        return value if self._write_actions({key: value}, save) else None
+
+    def write(self, map, save=True):
+        return map if self._write_actions(map, save, restoring=not save) else None
+
+    def _app_action(self, binding):
+        action = self.app_shortcuts.get(binding)
+        if isinstance(action, int) and HostButtonChoices.key_code(action) is not None:
+            return action
+
+    def _valid_action(self, key, value):
+        if isinstance(value, int):
+            return value in self.choices[key]
+        if not isinstance(value, str):
+            return False
+        parts = value.split("/", 2)
+        if len(parts) != 3 or parts[0] != "gnome" or not all(parts):
+            return False
+        # A saved binding may be restored before GTK discovers the app.
+        return self._app_action(value) is not None or self.read_key(key) == value
+
+    def _write_actions(self, actions, save, restoring=False):
+        valid = {
+            int(k): int(v) if isinstance(v, int) else v
+            for k, v in actions.items()
+            if isinstance(k, int) and k in self.choices and self._valid_action(k, v)
+        }
+        if not valid or not self._device.online or self.read() is None:
+            if restoring:
+                self.unapplied.update(valid)
+            return False
+        shortcuts = {k for k, v in valid.items() if isinstance(v, str) or v >= HostButtonChoices.KEY_BASE}
+        missing_input = bool(shortcuts) and not diversion.setup_uinput()
+        success = len(valid) == len(actions)
+        for key, value in valid.items():
+            blocked = missing_input and key in shortcuts
+            applied = False
+            try:
+                if not blocked:
+                    applied = self._set_action(key, value)
+                elif restoring:
+                    # Keep the saved shortcut, but let the physical key work in this session.
+                    self._set_action(key, 0)
+            except Exception as error:
+                # The remaining keys can still be restored after a single HID++ failure.
+                logger.warning("Cannot apply key %s on %s: %s", key, self._device, error)
+            if applied:
+                self.update({**self._value, key: value}, save)
+                self.unapplied.discard(key)
+                self._missing_input.discard(key)
+            else:
+                success = False
+                if self._value.get(key) == value:  # never queue an unsuccessful new assignment
+                    self.unapplied.add(key)
+                    if blocked:
+                        self._missing_input.add(key)
+        self.uinput_failed = missing_input or bool(self._missing_input)
+        return success
+
+    def _set_action(self, cid, value):
+        # The device only needs the diversion bit for a dynamic app binding.
+        data = self._validator.prepare_write(cid, 1 if isinstance(value, str) else value)
+        if data is None or not self._rw.write(self._device, cid, data):
+            return False
+        with self._key_lock:
+            self._release_keys(cid)
+            if value not in (0, 1):
+                if not self._active:
+                    self._device.add_notification_handler(self.name, self._handle_notification)
+                    self._device.cleanups.append(self._cleanup)
+                self._active[cid] = value
+            elif self._active.pop(cid, None) is not None and not self._active:
+                self._device.remove_notification_handler(self.name)
+                self._device.cleanups.remove(self._cleanup)
+                self._rule_keys.clear()
+        return True
+
+    def _check_keys_held(self):
+        with self._key_lock:
+            return super()._check_keys_held()
+
+    def _handle_notification(self, device, n):
+        if n.sub_id >= 0x40 or n.address != 0 or len(n.data) < 8:
+            return None
+        try:
+            if device.features.get_feature(n.sub_id) != self.feature:
+                return None
+        except IndexError:
+            return None
+        with self._key_lock:
+            return self._handle_keys(n) if self._active else None
+
+    def _handle_keys(self, n):
+        pressed = struct.unpack("!4H", n.data[:8])
+        for cid in list(self._keys_held):
+            if cid not in pressed:
+                self._release_keys(cid)
+        for cid in pressed:
+            if cid in self._keys_held:
+                continue
+            action = self._active.get(cid, 0)
+            if isinstance(action, str):
+                action = self._app_action(action)
+                if action is None:
+                    # Remember an unavailable press too. An app appearing mid-hold
+                    # must not trigger its shortcut until the next press.
+                    self._keys_held[cid] = []
+                    continue
+            if action >= HostButtonChoices.KEY_BASE:
+                self._key_action(cid, action, True)
+
+        # A report can contain both shortcuts and keys diverted to user rules.
+        # Pass only changes to the latter through Solaar's usual notification path.
+        remaining = tuple(cid if cid not in self._active else 0 for cid in pressed)
+        rule_keys = set(remaining) - {0}
+        if rule_keys == self._rule_keys:
+            return True
+        self._rule_keys = rule_keys
+        n.data = struct.pack("!4H", *remaining) + n.data[8:]
+        return None
+
+    def _cleanup(self, device):
+        with self._key_lock:
+            self._release_keys()
+            active, self._active = self._active, {}
+        if device.online:
+            for cid in active:
+                try:
+                    self._rw.write(device, cid, b"\x00")
+                except Exception as e:
+                    logger.warning("Cannot restore key %s on %s: %s", cid, device, e)
 
 
 def produce_dpi_list(feature, function, ignore, device, direction):
